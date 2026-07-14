@@ -1,15 +1,21 @@
 """
-ポート特定アプリ - Windows 実行中プロセスの通信ポート一覧
+ポート特定アプリ - 実行中プロセスの通信ポート一覧 (Windows / macOS)
 """
 
 from __future__ import annotations
 
+import os
 import re
 import socket
 import subprocess
 import sys
 import threading
 import time
+
+# macOS のシステム Tk への deprecation 警告を抑止（tkinter 読み込み前に設定）
+if sys.platform == "darwin":
+    os.environ.setdefault("TK_SILENCE_DEPRECATION", "1")
+
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -24,8 +30,10 @@ except ImportError:
     sys.exit(1)
 
 
-PING_TIME_RE = re.compile(r"(?:time|時間)[=<>](\d+)\s*ms", re.IGNORECASE)
+PING_TIME_RE = re.compile(r"(?:time|時間)[=<>](\d+(?:\.\d+)?)\s*ms", re.IGNORECASE)
 LATENCY_CACHE_TTL_SEC = 30
+IS_WINDOWS = sys.platform == "win32"
+IS_MACOS = sys.platform == "darwin"
 
 
 @dataclass(frozen=True)
@@ -61,23 +69,29 @@ def is_measurable_host(ip: str) -> bool:
     return True
 
 
+def _ping_command(ip: str, timeout_ms: int) -> list[str]:
+    if IS_WINDOWS:
+        return ["ping", "-n", "1", "-w", str(timeout_ms), ip]
+    if IS_MACOS:
+        # macOS (BSD) ping: -W is milliseconds
+        return ["ping", "-c", "1", "-W", str(timeout_ms), ip]
+    # Linux ping: -W is seconds
+    return ["ping", "-c", "1", "-W", str(max(1, timeout_ms // 1000)), ip]
+
+
 def measure_ping_ms(ip: str, timeout_ms: int = 1000) -> Optional[float]:
     try:
-        if sys.platform == "win32":
-            cmd = ["ping", "-n", "1", "-w", str(timeout_ms), ip]
-        else:
-            sec = max(1, timeout_ms // 1000)
-            cmd = ["ping", "-c", "1", "-W", str(sec), ip]
+        kwargs: dict = {
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "timeout": (timeout_ms / 1000) + 2,
+        }
+        if IS_WINDOWS:
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
 
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=(timeout_ms / 1000) + 2,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-        )
+        proc = subprocess.run(_ping_command(ip, timeout_ms), **kwargs)
         output = proc.stdout + proc.stderr
         match = PING_TIME_RE.search(output)
         if match:
@@ -128,7 +142,36 @@ def format_address(addr) -> tuple[str, int]:
     return ip, port
 
 
-def collect_port_entries() -> list[PortEntry]:
+def _append_entry(
+    entries: list[PortEntry],
+    uid: int,
+    pid: int,
+    process_name: str,
+    conn,
+) -> int:
+    local_ip, local_port = format_address(conn.laddr)
+    remote_ip, remote_port = format_address(conn.raddr)
+    protocol = "TCP" if conn.type.name == "SOCK_STREAM" else "UDP"
+    status = conn.status if conn.status else "-"
+
+    entries.append(
+        PortEntry(
+            uid=uid,
+            pid=pid,
+            process_name=process_name,
+            protocol=protocol,
+            local_addr=local_ip,
+            local_port=local_port,
+            remote_addr=remote_ip,
+            remote_port=remote_port,
+            status=status,
+        )
+    )
+    return uid + 1
+
+
+def collect_via_net_connections() -> list[PortEntry]:
+    """システム全体の接続テーブルから取得 (Windows や root 実行時に有効)。"""
     entries: list[PortEntry] = []
     proc_cache: dict[int, str] = {}
     uid = 0
@@ -144,25 +187,43 @@ def collect_port_entries() -> list[PortEntry]:
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 proc_cache[pid] = "(アクセス不可)"
 
-        local_ip, local_port = format_address(conn.laddr)
-        remote_ip, remote_port = format_address(conn.raddr)
-        protocol = "TCP" if conn.type.name == "SOCK_STREAM" else "UDP"
-        status = conn.status if conn.status else "-"
+        uid = _append_entry(entries, uid, pid, proc_cache[pid], conn)
 
-        entries.append(
-            PortEntry(
-                uid=uid,
-                pid=pid,
-                process_name=proc_cache[pid],
-                protocol=protocol,
-                local_addr=local_ip,
-                local_port=local_port,
-                remote_addr=remote_ip,
-                remote_port=remote_port,
-                status=status,
-            )
-        )
-        uid += 1
+    return entries
+
+
+def collect_via_processes() -> list[PortEntry]:
+    """プロセス単位で接続を収集 (macOS で root 無しでも自ユーザー分を取得しやすい)。"""
+    entries: list[PortEntry] = []
+    uid = 0
+
+    for proc in psutil.process_iter(["pid", "name"]):
+        try:
+            pid = proc.info["pid"]
+            name = proc.info["name"] or f"pid:{pid}"
+            if hasattr(proc, "net_connections"):
+                connections = proc.net_connections(kind="inet")
+            else:
+                connections = proc.connections(kind="inet")
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+
+        for conn in connections:
+            uid = _append_entry(entries, uid, pid, name, conn)
+
+    return entries
+
+
+def collect_port_entries() -> list[PortEntry]:
+    # macOS では root 無しの net_connections がほぼ空になることが多いため、
+    # プロセス走査を優先する。Windows は全体テーブルの方が取得しやすい。
+    if IS_MACOS:
+        entries = collect_via_processes()
+    else:
+        try:
+            entries = collect_via_net_connections()
+        except psutil.AccessDenied:
+            entries = collect_via_processes()
 
     entries.sort(key=lambda e: (e.process_name.lower(), e.local_port, e.remote_port))
     return entries
@@ -192,8 +253,11 @@ class PortMonitorApp:
 
     def _build_ui(self) -> None:
         style = ttk.Style()
-        if "vista" in style.theme_names():
+        if IS_WINDOWS and "vista" in style.theme_names():
             style.theme_use("vista")
+        elif "clam" in style.theme_names():
+            # macOS の aqua は PanedWindow が不安定なことがあるため clam を優先
+            style.theme_use("clam")
 
         toolbar = ttk.Frame(self.root, padding=(8, 8, 8, 4))
         toolbar.pack(fill=tk.X)
@@ -278,12 +342,31 @@ class PortMonitorApp:
         right_frame.rowconfigure(0, weight=1)
         right_frame.columnconfigure(0, weight=1)
 
-        footer = ttk.Label(
-            self.root,
-            text="※ 遅延は TCP接続時間 / ping (ICMP) で測定。ICMPが遮断されている先は「不通」になる場合があります",
-            padding=(8, 0, 8, 8),
-        )
+        if IS_MACOS:
+            note = (
+                "※ macOS では通常権限だと自分のプロセス中心の表示になります。"
+                " 全プロセスを見る場合は sudo で起動してください。"
+                " GUI には brew の python / python-tk（Tk 8.6+）を推奨します。"
+            )
+        else:
+            note = (
+                "※ 遅延は TCP接続時間 / ping (ICMP) で測定。"
+                " ICMPが遮断されている先は「不通」になる場合があります。"
+                " 一部のシステムプロセスは管理者権限が必要な場合があります。"
+            )
+        footer = ttk.Label(self.root, text=note, padding=(8, 0, 8, 8))
         footer.pack(fill=tk.X)
+
+        self.root.after_idle(lambda: self._init_sash(paned))
+
+    def _init_sash(self, paned: ttk.PanedWindow) -> None:
+        try:
+            self.root.update_idletasks()
+            width = paned.winfo_width()
+            if width > 1:
+                paned.sashpos(0, max(260, width // 4))
+        except tk.TclError:
+            pass
 
     def _get_cached_latency(self, entry: PortEntry) -> str:
         with self._latency_lock:
@@ -303,7 +386,7 @@ class PortMonitorApp:
             messagebox.showwarning(
                 "権限エラー",
                 "ネットワーク情報の取得に失敗しました。\n"
-                "管理者として実行すると、より多くの情報を取得できます。",
+                "管理者 / sudo で実行すると、より多くの情報を取得できます。",
             )
             return
         except Exception as exc:
@@ -312,7 +395,16 @@ class PortMonitorApp:
 
         self._rebuild_process_list()
         self.apply_filter()
-        self.status_label.config(text=f"最終更新: {self._now_text()}  |  {len(self.all_entries)} 件")
+        count = len(self.all_entries)
+        if count == 0:
+            tip = (
+                "接続が 0 件です。sudo python3 app.py を試してください。"
+                if IS_MACOS
+                else "接続が 0 件です。管理者権限で実行すると増えることがあります。"
+            )
+            self.status_label.config(text=tip)
+        else:
+            self.status_label.config(text=f"最終更新: {self._now_text()}  |  {count} 件")
         if self.measure_on_refresh.get():
             self.measure_latencies()
 
@@ -415,6 +507,7 @@ class PortMonitorApp:
         return datetime.now().strftime("%H:%M:%S")
 
     def _rebuild_process_list(self) -> None:
+        previous = self.process_tree.selection()
         for item in self.process_tree.get_children():
             if item != "__all__":
                 self.process_tree.delete(item)
@@ -428,7 +521,9 @@ class PortMonitorApp:
             iid = f"{pid}:{name}"
             self.process_tree.insert("", tk.END, iid=iid, values=(name, pid, count))
 
-        if not self.process_tree.selection():
+        if previous and self.process_tree.exists(previous[0]):
+            self.process_tree.selection_set(previous[0])
+        else:
             self.process_tree.selection_set("__all__")
 
     def apply_filter(self) -> None:
@@ -486,9 +581,18 @@ class PortMonitorApp:
 
 
 def main() -> None:
-    if sys.platform != "win32":
-        print("このアプリは Windows 専用です。")
-        print("Windows 上で python app.py を実行してください。")
+    if sys.platform not in ("win32", "darwin", "linux"):
+        print(f"未検証の OS です: {sys.platform}")
+        print("Windows / macOS 向けに開発されていますが、起動は試行します。")
+
+    if IS_MACOS and float(tk.TkVersion) < 8.6:
+        print(
+            "警告: Tk "
+            f"{tk.TkVersion} を使用中です。"
+            " GUI が空表示になる場合は次を実行してください:\n"
+            "  brew install python python-tk\n"
+            "  ./run.sh"
+        )
 
     root = tk.Tk()
     PortMonitorApp(root)

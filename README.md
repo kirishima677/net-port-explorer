@@ -1,6 +1,6 @@
 # ポート特定アプリ
 
-Windows 上で実行中のプロセスが使用している通信ポートを一覧表示し、必要に応じて接続先への遅延を測定する GUI ツールです。
+Windows / macOS 上で実行中のプロセスが使用している通信ポートを一覧表示し、必要に応じて接続先への遅延を測定する GUI ツールです。
 
 ## 機能
 
@@ -15,39 +15,66 @@ Windows 上で実行中のプロセスが使用している通信ポートを一
 
 | 項目 | 要件 |
 |------|------|
-| OS | Windows 10 / 11 |
+| OS | Windows 10 / 11、macOS |
 | Python | 3.9 以上（3.12 推奨） |
 | 依存パッケージ | psutil 5.9.0 以上 |
 
 ## 使い方
 
-### 1. セットアップ
+### Windows
 
-1. [Python 公式サイト](https://www.python.org/) から Python をインストール
-2. インストール時に **「Add Python to PATH」** にチェックを入れる
-3. このフォルダを Windows 上に配置する
-
-> **推奨**: Parallels などで `\\Mac\Home\...` の共有フォルダから直接実行するより、  
-> `C:\Tools\ポート特定アプリ\` のような **ローカルディスク上** にコピーして使うと安定します。
-
-### 2. 起動
-
-#### 方法 A: バッチファイル（簡単）
-
-`run.bat` をダブルクリックします。
-
-- 初回起動時に `psutil` がなければ自動インストールされます
-- UNC パス（ネットワーク共有）上でも `pushd` により一時ドライブへマップして起動します
-
-#### 方法 B: コマンドライン
+1. [Python 公式サイト](https://www.python.org/) から Python をインストール（**「Add Python to PATH」** にチェック）
+2. このフォルダを配置（可能なら `C:\Tools\ポート特定アプリ\` などローカルへ）
+3. `run.bat` をダブルクリック
 
 ```bat
-cd C:\Tools\ポート特定アプリ
 pip install -r requirements.txt
 python app.py
 ```
 
-### 3. 画面の見方
+> Parallels などで `\\Mac\Home\...` から直接実行するより、ローカルディスクにコピーした方が安定します。`run.bat` は UNC パス向けに `pushd` 対応済みです。
+
+### macOS
+
+1. Homebrew で Python と Tcl/Tk を入れる（**必須に近い推奨**）
+
+```bash
+brew install python python-tk
+```
+
+> Apple 同梱 / CommandLineTools の Python は Tk 8.5 のため、GUI が一覧空になることがあります。  
+> `brew` の Python（Tk 8.6+）を使えば Windows と同じ tkinter GUI で動作します。
+
+2. ターミナルでこのフォルダへ移動して起動
+
+```bash
+chmod +x run.sh
+./run.sh
+```
+
+`run.sh` は次を自動で行います。
+
+- Homebrew の `python3` を優先
+- プロジェクト内に `.venv` を作成（Homebrew Python はシステム直入れ不可のため）
+- `.venv` に `psutil` をインストールしてアプリ起動
+
+手動で仮想環境を使う場合:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
+
+macOS では **通常権限だと自分のユーザーのプロセス中心** の表示になります。  
+システム全体を見る場合は次のように起動してください。
+
+```bash
+sudo ./run.sh
+```
+
+### 画面の見方
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -70,7 +97,7 @@ python app.py
 | **プロセス名で検索** | 入力した文字列を含むプロセスだけ表示 |
 | **左ペインのプロセス選択** | 選択したプロセスの接続だけ右ペインに表示 |
 
-### 4. 遅延列の読み方
+### 遅延列の読み方
 
 | 表示 | 意味 |
 |------|------|
@@ -85,9 +112,9 @@ python app.py
 ### アーキテクチャ概要
 
 ```
-┌─────────────┐     psutil.net_connections()     ┌──────────────┐
-│  Windows OS │ ──────────────────────────────► │   app.py     │
-│  (TCP/UDP)  │     プロセス情報 (PID → 名前)     │  (tkinter)   │
+┌─────────────┐   Windows: net_connections()    ┌──────────────┐
+│     OS      │   macOS: process_iter() 優先     │   app.py     │
+│  (TCP/UDP)  │ ──────────────────────────────► │  (tkinter)   │
 └─────────────┘                                   └──────┬───────┘
                                                          │
                         ┌────────────────────────────────┤
@@ -98,9 +125,14 @@ python app.py
                  └─────────────┘                  └─────────────┘
 ```
 
-### 接続情報の取得
+### OS ごとの接続情報の取得
 
-`psutil.net_connections(kind="inet")` を使い、Windows のネットワーク接続テーブルから以下を取得しています。
+| OS | 主な取得方法 | 備考 |
+|----|-------------|------|
+| **Windows** | `psutil.net_connections(kind="inet")` | 管理者実行でより多くのプロセスが見える |
+| **macOS** | 各プロセスの `net_connections()` を走査 | root 無しでも自ユーザー分を取得しやすい。全体表示は `sudo` |
+
+取得する項目:
 
 - **PID**: 接続を保持しているプロセス ID
 - **プロトコル**: `SOCK_STREAM` → TCP、`SOCK_DGRAM` → UDP
@@ -108,8 +140,7 @@ python app.py
 - **リモートアドレス:ポート**: 通信相手（LISTEN 時は未設定）
 - **状態**: `ESTABLISHED`, `LISTEN`, `TIME_WAIT` など
 
-プロセス名は `psutil.Process(pid).name()` で PID から解決します。  
-システムプロセスなどは権限不足で `(アクセス不可)` と表示されることがあります。
+プロセス名は PID から解決します。権限不足の場合は `(アクセス不可)` と表示されることがあります。
 
 ### 遅延測定の仕組み
 
@@ -118,12 +149,13 @@ python app.py
 #### 測定の優先順位
 
 1. **TCP 接続時間**（TCP かつリモートポートありの場合）
-   - `socket.create_connection()` で実際の `host:port` への接続にかかった時間を計測
-   - アプリが使っているポートへの到達性に近い値が得られます
+   - `socket.create_connection()` で実際の `host:port` への接続時間を計測
 
 2. **ping（ICMP）**（TCP 接続に失敗した場合、または UDP の場合）
-   - Windows の `ping -n 1 -w 1000` をサブプロセスで実行
-   - 出力から `time=XXms`（日本語環境では `時間=XXms`）を正規表現で抽出
+   - Windows: `ping -n 1 -w 1000`
+   - macOS: `ping -c 1 -W 1000`（`-W` はミリ秒）
+   - Linux: `ping -c 1 -W 1`（`-W` は秒）
+   - 出力の `time=XXms` / `時間=XXms` を正規表現で抽出
 
 #### 非同期処理
 
@@ -136,7 +168,7 @@ python app.py
 | ライブラリ | 用途 |
 |-----------|------|
 | **psutil** | ネットワーク接続・プロセス情報の取得 |
-| **tkinter** | GUI（Python 標準ライブラリ、追加インストール不要） |
+| **tkinter** | GUI（標準ライブラリ） |
 | **socket** | TCP 接続時間の計測 |
 | **subprocess** | ping コマンドの実行 |
 
@@ -146,52 +178,83 @@ python app.py
 ポート特定アプリ/
 ├── app.py              # メインアプリケーション
 ├── requirements.txt    # 依存パッケージ定義
-├── run.bat             # Windows 起動用バッチ
+├── run.bat             # Windows 起動用
+├── run.sh              # macOS / Linux 起動用
 └── README.md           # このファイル
 ```
 
 ## トラブルシューティング
 
-### `UNC パスはサポートされません` と表示される
+### macOS で接続がほとんど表示されない
 
-Mac 共有フォルダ（`\\Mac\Home\...`）上で実行した場合に発生します。
+通常権限では他ユーザー／システムプロセスのソケットを読めません。
 
-- **対処**: フォルダを `C:\` 配下などローカルにコピーして実行
-- `run.bat` は `pushd` で一時ドライブにマップするため、多くの場合はそのまま動作します
+```bash
+sudo python3 app.py
+```
+
+で起動すると、より多くの接続が見えるようになります。
+
+### `UNC パスはサポートされません`（Windows）
+
+Mac 共有フォルダ（`\\Mac\Home\...`）上で実行した場合に発生します。ローカルへコピーするか、`run.bat`（`pushd` 対応）を使ってください。
 
 ### プロセス名が `(アクセス不可)` になる
 
-一部のシステムプロセスは通常権限では情報を取得できません。
-
-- **対処**: `run.bat` または `python app.py` を **管理者として実行**
+- Windows: 管理者として実行
+- macOS: `sudo` で実行
 
 ### 遅延が「不通」になる
 
 - 接続先が ICMP（ping）を遮断している
-- ファイアウォールやセキュリティソフトがブロックしている
+- ファイアウォールがブロックしている
 - リモートポートが既に閉じている（TCP 接続失敗）
 
-ゲームサーバーやクラウドサービスでは ICMP が遮断されていることが多く、TCP 接続が成功すればそちらの値が表示されます。
-
-### `run.bat` で文字化けやコマンドエラーが出る
-
-バッチファイル内の日本語が CMD の文字コードと衝突すると、行の解釈が壊れることがあります。  
-現在の `run.bat` は ASCII のみの記述にしてあり、この問題を避けています。
-
 ### Python が見つからない
+
+**Windows**
 
 ```bat
 where python
 ```
 
-でパスが通っているか確認してください。  
-インストール時に「Add Python to PATH」にチェックを入れ直すか、Python を再インストールしてください。
+**macOS**
+
+```bash
+which python3
+```
+
+PATH に通っていない場合は Python を再インストールするか、フルパスで実行してください。
+
+### macOS でウィンドウは出るが一覧が空・真っ白
+
+CommandLineTools 付属の **Tk 8.5** が原因です。次で新しい Tk 付き Python に切り替えてください。
+
+```bash
+brew install python python-tk
+./run.sh
+```
+
+起動時に `using: /opt/homebrew/bin/python3` のように Homebrew 側が選ばれていれば OK です。
+
+### macOS で Tk の DEPRECATION WARNING が出る
+
+Apple 同梱の古い Tk を使っている場合に出ます。`brew install python python-tk` 後は通常出ません。  
+抑止だけなら `TK_SILENCE_DEPRECATION=1`（`run.sh` で設定済み）です。
+
+### macOS で tkinter が動かない
+
+```bash
+brew install python python-tk
+```
+
+または [python.org](https://www.python.org/) の公式インストーラを使う方法もあります。
 
 ## 制限事項
 
-- **Windows 専用**です（`psutil` のネットワーク API を Windows 上で利用）
 - 遅延はスナップショット測定であり、継続的な品質モニタリング（パケットロス・ジッター等）には対応していません
 - 接続数が非常に多い場合、遅延測定に時間がかかります。プロセスで絞り込んでから測定することを推奨します
+- Linux でも動作する可能性はありますが、主検証対象は Windows / macOS です
 
 ## ライセンス
 
