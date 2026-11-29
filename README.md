@@ -27,9 +27,14 @@ Windows / macOS / Linux 上で実行中のプロセスが使用している通�
 Pythonのインストールなしで利用したい場合は、[Releases](https://github.com/kirishima677/net-port-explorer/releases)
 からOS別の実行ファイルをダウンロードできます。
 
-- Windows: `net-port-explorer-windows-x86_64.exe`
-- macOS: `net-port-explorer-macos.zip`
-- Linux: `net-port-explorer-linux-x86_64`
+| OS | ダウンロード |
+|----|-------------|
+| Windows | [`net-port-explorer-windows-x86_64.exe`](https://github.com/kirishima677/net-port-explorer/releases/latest/download/net-port-explorer-windows-x86_64.exe) |
+| macOS | [`net-port-explorer-macos.zip`](https://github.com/kirishima677/net-port-explorer/releases/latest/download/net-port-explorer-macos.zip) |
+| Linux | [`net-port-explorer-linux-x86_64`](https://github.com/kirishima677/net-port-explorer/releases/latest/download/net-port-explorer-linux-x86_64) |
+
+リンクは常に最新Releaseの成果物を指します。特定バージョンを使用する場合は、[Releases](https://github.com/kirishima677/net-port-explorer/releases)
+からタグを選択してください。
 
 macOS と Linux では、初回実行前に必要に応じて実行権限を付与してください。
 
@@ -348,4 +353,4 @@ sudo apt install python3-venv python3-tk
 
 ## ライセンス
 
-このプロジェクトは自由に利用・改変できます。
+このプロジェクトは [MIT License](LICENSE) の下で公開されています。
