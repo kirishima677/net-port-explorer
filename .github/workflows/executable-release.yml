@@ -40,7 +40,7 @@ jobs:
           - os: ubuntu-22.04
             platform: linux
             extension: ""
-          - os: macos-14
+          - os: macos-latest
             platform: macos
             extension: ""
           - os: windows-2022
