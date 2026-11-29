@@ -28,13 +28,13 @@ Pythonのインストールなしで利用したい場合は、[Releases](https:
 からOS別の実行ファイルをダウンロードできます。
 
 - Windows: `net-port-explorer-windows-x86_64.exe`
-- macOS: `net-port-explorer-macos.zip`
+- macOS: `net-port-explorer-macos-x86_64.zip`
 - Linux: `net-port-explorer-linux-x86_64`
 
 macOS と Linux では、初回実行前に必要に応じて実行権限を付与してください。
 
 ```bash
-chmod +x net-port-explorer-macos
+chmod +x net-port-explorer-macos-x86_64
 chmod +x net-port-explorer-linux-x86_64
 ```
 
@@ -341,7 +341,7 @@ sudo apt install python3-venv python3-tk
 
 ## 制限事項
 
-- Windows / Linux成果物はx86_64向けです。macOS成果物はrunnerのネイティブアーキテクチャ向けです
+- 実行ファイルはx86_64向けです。Apple SiliconではRosetta 2経由での利用が必要です
 - Linux成果物はglibc環境でビルドされており、musl系ディストリビューション（Alpine Linuxなど）には非対応です
 - 遅延はスナップショット測定であり、継続的な品質モニタリング（パケットロス・ジッター等）には対応していません
 - 接続数が非常に多い場合、遅延測定に時間がかかります。プロセスで絞り込んでから測定することを推奨します
