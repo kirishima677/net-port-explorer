@@ -22,7 +22,28 @@ Windows / macOS / Linux 上で実行中のプロセスが使用している通�
 
 ## 使い方
 
-### Windows
+### 実行ファイル版
+
+Pythonのインストールなしで利用したい場合は、[Releases](https://github.com/kirishima677/net-port-explorer/releases)
+からOS別の実行ファイルをダウンロードできます。
+
+- Windows: `net-port-explorer-windows-x86_64.exe`
+- macOS: `net-port-explorer-macos.zip`
+- Linux: `net-port-explorer-linux-x86_64`
+
+macOS と Linux では、初回実行前に必要に応じて実行権限を付与してください。
+
+```bash
+chmod +x net-port-explorer-macos
+chmod +x net-port-explorer-linux-x86_64
+```
+
+実行ファイルには Python と `psutil` が含まれます。ICMP測定にはOS側の `ping` コマンドが必要です。
+macOS の未署名バイナリは初回起動時に警告される場合があるため、Finderで右クリックして「開く」を選択してください。
+
+### ソースコード版
+
+#### Windows
 
 1. [Python 公式サイト](https://www.python.org/) から Python をインストール（**「Add Python to PATH」** にチェック）
 2. このフォルダを配置（可能なら `C:\Tools\ポート特定アプリ\` などローカルへ）
@@ -35,7 +56,7 @@ python app.py
 
 > Parallels などで `\\Mac\Home\...` から直接実行するより、ローカルディスクにコピーした方が安定します。`run.bat` は UNC パス向けに `pushd` 対応済みです。
 
-### macOS
+#### macOS
 
 1. Homebrew で Python と Tcl/Tk を入れる（**必須に近い推奨**）
 
@@ -75,7 +96,7 @@ macOS では **通常権限だと自分のユーザーのプロセス中心** �
 sudo ./run.sh
 ```
 
-### Linux
+#### Linux
 
 GUI付きのデスクトップ環境でPython、venv、Tk、任意でpingをインストールします。
 
@@ -147,6 +168,18 @@ SSH 接続先のターミナルだけではGUI表示環境がないため、X11�
 | `測定中...` | 遅延測定の実行中 |
 
 ## 技術的な解説
+
+### 実行ファイルのビルド
+
+開発用依存関係をインストールしてPyInstallerを実行します。
+
+```bash
+python3 -m pip install -r requirements.txt -r requirements-build.txt
+pyinstaller --clean --noconfirm net-port-explorer.spec
+```
+
+成果物は `dist/` に出力されます。PyInstallerはクロスコンパイルに対応しないため、各OS上でビルドしてください。
+GitHub ActionsではLinux、macOS、Windowsそれぞれのrunnerで同じspecを使い、`v*`タグのpush時にReleaseへ成果物を添付します。
 
 ### アーキテクチャ概要
 
@@ -308,6 +341,8 @@ sudo apt install python3-venv python3-tk
 
 ## 制限事項
 
+- Windows / Linux成果物はx86_64向けです。macOS成果物はrunnerのネイティブアーキテクチャ向けです
+- Linux成果物はglibc環境でビルドされており、musl系ディストリビューション（Alpine Linuxなど）には非対応です
 - 遅延はスナップショット測定であり、継続的な品質モニタリング（パケットロス・ジッター等）には対応していません
 - 接続数が非常に多い場合、遅延測定に時間がかかります。プロセスで絞り込んでから測定することを推奨します
 
