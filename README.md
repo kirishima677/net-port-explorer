@@ -1,6 +1,6 @@
 # ポート特定アプリ
 
-Windows / macOS 上で実行中のプロセスが使用している通信ポートを一覧表示し、必要に応じて接続先への遅延を測定する GUI ツールです。
+Windows / macOS / Linux 上で実行中のプロセスが使用している通信ポートを一覧表示し、必要に応じて接続先への遅延を測定する GUI ツールです。
 
 ## 機能
 
@@ -15,9 +15,10 @@ Windows / macOS 上で実行中のプロセスが使用している通信ポー�
 
 | 項目 | 要件 |
 |------|------|
-| OS | Windows 10 / 11、macOS |
+| OS | Windows 10 / 11、macOS、Linux |
 | Python | 3.9 以上（3.12 推奨） |
 | 依存パッケージ | psutil 5.9.0 以上 |
+| GUI / ping | tkinter、デスクトップ表示環境、任意で `ping` |
 
 ## 使い方
 
@@ -74,6 +75,44 @@ macOS では **通常権限だと自分のユーザーのプロセス中心** �
 sudo ./run.sh
 ```
 
+### Linux
+
+GUI付きのデスクトップ環境でPython、venv、Tk、任意でpingをインストールします。
+
+**Debian / Ubuntu**
+
+```bash
+sudo apt install python3 python3-venv python3-tk iputils-ping
+```
+
+**Fedora**
+
+```bash
+sudo dnf install python3 python3-tkinter iputils
+```
+
+**Arch Linux**
+
+```bash
+sudo pacman -S python tk iputils
+```
+
+このフォルダへ移動して起動します。
+
+```bash
+chmod +x run.sh
+./run.sh
+```
+
+Linux の通常権限では、自分のユーザーで実行中のプロセスを中心に表示します。
+他ユーザーとシステムプロセスを含む全体を見る場合は、次のように起動してください。
+
+```bash
+sudo ./run.sh
+```
+
+SSH 接続先のターミナルだけではGUI表示環境がないため、X11転送やデスクトップ環境を利用してください。
+
 ### 画面の見方
 
 ```
@@ -113,7 +152,7 @@ sudo ./run.sh
 
 ```
 ┌─────────────┐   Windows: net_connections()    ┌──────────────┐
-│     OS      │   macOS: process_iter() 優先     │   app.py     │
+│     OS      │   macOS / Linux: process_iter()  │   app.py     │
 │  (TCP/UDP)  │ ──────────────────────────────► │  (tkinter)   │
 └─────────────┘                                   └──────┬───────┘
                                                          │
@@ -131,6 +170,7 @@ sudo ./run.sh
 |----|-------------|------|
 | **Windows** | `psutil.net_connections(kind="inet")` | 管理者実行でより多くのプロセスが見える |
 | **macOS** | 各プロセスの `net_connections()` を走査 | root 無しでも自ユーザー分を取得しやすい。全体表示は `sudo` |
+| **Linux** | 通常権限: 各プロセスを走査 / root: 全体テーブル | 他ユーザーを含む全体表示は `sudo` |
 
 取得する項目:
 
@@ -185,12 +225,12 @@ sudo ./run.sh
 
 ## トラブルシューティング
 
-### macOS で接続がほとんど表示されない
+### macOS / Linux で接続がほとんど表示されない
 
 通常権限では他ユーザー／システムプロセスのソケットを読めません。
 
 ```bash
-sudo python3 app.py
+sudo ./run.sh
 ```
 
 で起動すると、より多くの接続が見えるようになります。
@@ -203,6 +243,7 @@ Mac 共有フォルダ（`\\Mac\Home\...`）上で実行した場合に発生し
 
 - Windows: 管理者として実行
 - macOS: `sudo` で実行
+- Linux: `sudo` で実行
 
 ### 遅延が「不通」になる
 
@@ -219,6 +260,12 @@ where python
 ```
 
 **macOS**
+
+```bash
+which python3
+```
+
+**Linux**
 
 ```bash
 which python3
@@ -250,11 +297,19 @@ brew install python python-tk
 
 または [python.org](https://www.python.org/) の公式インストーラを使う方法もあります。
 
+### Linux で tkinter や venv が見つからない
+
+Python本体とは別パッケージとして提供される場合があります。
+Debian / Ubuntu では次を実行してください。
+
+```bash
+sudo apt install python3-venv python3-tk
+```
+
 ## 制限事項
 
 - 遅延はスナップショット測定であり、継続的な品質モニタリング（パケットロス・ジッター等）には対応していません
 - 接続数が非常に多い場合、遅延測定に時間がかかります。プロセスで絞り込んでから測定することを推奨します
-- Linux でも動作する可能性はありますが、主検証対象は Windows / macOS です
 
 ## ライセンス
 

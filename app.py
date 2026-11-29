@@ -1,5 +1,5 @@
 """
-ポート特定アプリ - 実行中プロセスの通信ポート一覧 (Windows / macOS)
+ポート特定アプリ - 実行中プロセスの通信ポート一覧 (Windows / macOS / Linux)
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ PING_TIME_RE = re.compile(r"(?:time|時間)[=<>](\d+(?:\.\d+)?)\s*ms", re.IGNORE
 LATENCY_CACHE_TTL_SEC = 30
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
 
 
 @dataclass(frozen=True)
@@ -215,14 +216,16 @@ def collect_via_processes() -> list[PortEntry]:
 
 
 def collect_port_entries() -> list[PortEntry]:
-    # macOS では root 無しの net_connections がほぼ空になることが多いため、
-    # プロセス走査を優先する。Windows は全体テーブルの方が取得しやすい。
-    if IS_MACOS:
+    # macOS と通常権限の Linux では、全体テーブルから PID を解決できない。
+    # Linux の root 実行時と Windows は全体テーブルの方が網羅的。
+    if IS_MACOS or (IS_LINUX and os.geteuid() != 0):
         entries = collect_via_processes()
     else:
         try:
             entries = collect_via_net_connections()
         except psutil.AccessDenied:
+            entries = collect_via_processes()
+        if not entries and IS_LINUX:
             entries = collect_via_processes()
 
     entries.sort(key=lambda e: (e.process_name.lower(), e.local_port, e.remote_port))
@@ -348,6 +351,12 @@ class PortMonitorApp:
                 " 全プロセスを見る場合は sudo で起動してください。"
                 " GUI には brew の python / python-tk（Tk 8.6+）を推奨します。"
             )
+        elif IS_LINUX:
+            note = (
+                "※ Linux では通常権限だと自分のプロセス中心の表示になります。"
+                " 全プロセスを見る場合は sudo で起動してください。"
+                " ICMP は ping コマンドが必要です。"
+            )
         else:
             note = (
                 "※ 遅延は TCP接続時間 / ping (ICMP) で測定。"
@@ -399,7 +408,7 @@ class PortMonitorApp:
         if count == 0:
             tip = (
                 "接続が 0 件です。sudo python3 app.py を試してください。"
-                if IS_MACOS
+                if IS_MACOS or IS_LINUX
                 else "接続が 0 件です。管理者権限で実行すると増えることがあります。"
             )
             self.status_label.config(text=tip)
