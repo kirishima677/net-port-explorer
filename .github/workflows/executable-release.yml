@@ -40,7 +40,7 @@ jobs:
           - os: ubuntu-22.04
             platform: linux
             extension: ""
-          - os: macos-13
+          - os: macos-latest
             platform: macos
             extension: ""
           - os: windows-2022
@@ -66,16 +66,20 @@ jobs:
         shell: bash
         run: |
           mkdir release
-          artifact="release/net-port-explorer-${{ matrix.platform }}-x86_64"
+          if [[ "${{ matrix.platform }}" == "macos" ]]; then
+            artifact="release/net-port-explorer-macos"
+          else
+            artifact="release/net-port-explorer-${{ matrix.platform }}-x86_64"
+          fi
           cp "dist/net-port-explorer${{ matrix.extension }}" \
             "${artifact}${{ matrix.extension }}"
       - name: Package macOS executable
         if: matrix.platform == 'macos'
         run: |
           ditto -c -k --sequesterRsrc \
-            release/net-port-explorer-macos-x86_64 \
-            release/net-port-explorer-macos-x86_64.zip
-          rm release/net-port-explorer-macos-x86_64
+            release/net-port-explorer-macos \
+            release/net-port-explorer-macos.zip
+          rm release/net-port-explorer-macos
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
