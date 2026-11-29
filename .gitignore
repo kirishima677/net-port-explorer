@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 .DS_Store
 portapp_view.html
+build/
+dist/

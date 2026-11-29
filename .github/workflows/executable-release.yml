@@ -1,0 +1,112 @@
+name: Build executables
+
+on:
+  pull_request:
+    paths:
+      - "app.py"
+      - "requirements.txt"
+      - "requirements-build.txt"
+      - "net-port-explorer.spec"
+      - ".github/workflows/executable-release.yml"
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux
+            extension: ""
+          - os: macos-14
+            platform: macos
+            extension: ""
+          - os: windows-2022
+            platform: windows
+            extension: ".exe"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+      - name: Build executable
+        run: pyinstaller --clean --noconfirm net-port-explorer.spec
+      - name: Prepare artifact
+        shell: bash
+        run: |
+          mkdir release
+          if [[ "${{ matrix.platform }}" == "macos" ]]; then
+            artifact="release/net-port-explorer-macos"
+          else
+            artifact="release/net-port-explorer-${{ matrix.platform }}-x86_64"
+          fi
+          cp "dist/net-port-explorer${{ matrix.extension }}" \
+            "${artifact}${{ matrix.extension }}"
+      - name: Package macOS executable
+        if: matrix.platform == 'macos'
+        run: |
+          ditto -c -k --sequesterRsrc \
+            release/net-port-explorer-macos \
+            release/net-port-explorer-macos.zip
+          rm release/net-port-explorer-macos
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: net-port-explorer-${{ matrix.platform }}
+          path: release/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: net-port-explorer-*
+          path: release
+          merge-multiple: true
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release/* \
+              --generate-notes --verify-tag --title "$GITHUB_REF_NAME"
+          fi
